@@ -1,1 +1,77 @@
-
+name: APK Narovana
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Projet Android
+        run: |
+          M=app/src/main
+          mkdir -p $M/assets $M/java/mg/narovana/jeu $M/res/mipmap-xxxhdpi
+          unzip -o "$(ls narovana*.zip | sort -V | tail -1)" -d tmp
+          cp tmp/narovana/* $M/assets/
+          cp tmp/narovana/icon-192.png $M/res/mipmap-xxxhdpi/ic.png
+          cat > settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          X
+          cat > app/build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'mg.narovana.jeu'
+            compileSdk 34
+            defaultConfig { applicationId 'mg.narovana.jeu'; minSdk 24; targetSdk 34; versionCode 16; versionName '16' }
+          }
+          X
+          cat > $M/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Narovana" android:icon="@mipmap/ic" android:hardwareAccelerated="true">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape"
+                android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
+                android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          X
+          cat > $M/java/mg/narovana/jeu/MainActivity.java <<'X'
+          package mg.narovana.jeu;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.*;
+          import android.webkit.*;
+          public class MainActivity extends Activity {
+            private WebView w;
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              w = new WebView(this);
+              WebSettings s = w.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              w.setWebChromeClient(new WebChromeClient());
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+              w.requestFocus();
+            }
+            public void onWindowFocusChanged(boolean f) {
+              super.onWindowFocusChanged(f);
+              if (f) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+            }
+            protected void onPause() { super.onPause(); w.onPause(); }
+            protected void onResume() { super.onResume(); w.onResume(); }
+          }
+          X
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: Narovana-APK, path: app/build/outputs/apk/debug/app-debug.apk }
